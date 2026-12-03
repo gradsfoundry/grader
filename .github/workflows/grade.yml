@@ -1,0 +1,40 @@
+# The grader. Every grad's repo calls this on each pull request:
+#
+#   jobs:
+#     grade:
+#       uses: gradsfoundry/grader/.github/workflows/grade.yml@main
+#
+# It lives here, so grads can't change it. Their repo's main requires the
+# "grade / checks" result to pass before anything can be merged.
+name: Grade
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Get the grad's pull request
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Get the grader
+        uses: actions/checkout@v7
+        with:
+          repository: gradsfoundry/grader
+          path: .grader
+          persist-credentials: false
+
+      - name: Check the pull request
+        run: python3 .grader/grader/grade.py
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}

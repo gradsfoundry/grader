@@ -1,0 +1,13 @@
+# Checks every pull request, with the Grads Foundry grader.
+# The grader itself lives in gradsfoundry/grader.
+name: Grade
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  grade:
+    uses: gradsfoundry/grader/.github/workflows/grade.yml@main
