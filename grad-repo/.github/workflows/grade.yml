@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write   # the grader posts your progress as a comment
 
 jobs:
   grade:

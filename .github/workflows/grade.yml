@@ -4,8 +4,9 @@
 #     grade:
 #       uses: gradsfoundry/grader/.github/workflows/grade.yml@main
 #
-# It lives here, so grads can't change it. Their repo's main requires the
-# "grade / checks" result to pass before anything can be merged.
+# It lives here, so grads can't change it. It posts their progress as a
+# comment on the pull request, and fails (blocking the merge) only for the
+# safety rules: a missing description, or a secret file.
 name: Grade
 
 on:
@@ -13,11 +14,12 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write
 
 jobs:
   checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Get the grad's pull request
         uses: actions/checkout@v7
@@ -33,8 +35,21 @@ jobs:
           path: .grader
           persist-credentials: false
 
+      - uses: astral-sh/setup-uv@v10.4.2
+
       - name: Check the pull request
-        run: python3 .grader/grader/grade.py
+        id: grade
+        run: uv run --no-project --with pyyaml python .grader/grader/grade.py --out "$RUNNER_TEMP/report.md"
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_BODY: ${{ github.event.pull_request.body }}
+
+      - name: Show the result on the pull request
+        if: always()
+        run: |
+          [ -f "$RUNNER_TEMP/report.md" ] || exit 0
+          gh pr comment "$PR" --repo "$REPO" --edit-last --create-if-none --body-file "$RUNNER_TEMP/report.md"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}

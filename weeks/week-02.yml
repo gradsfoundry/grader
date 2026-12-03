@@ -1,0 +1,29 @@
+week: 2
+title: The services
+start: compose.yaml          # the grad's own compose file, started before the HTTP checks
+env:                         # test values for what the grad keeps in .env (never committed)
+  PAYMENTS_API_KEY: grader-test-key
+  POSTGRES_PASSWORD: grader-test-password
+checks:
+  - file: services/orders/Dockerfile
+  - file: services/payments/Dockerfile
+  - file: compose.yaml
+  - get: http://localhost:8000/health
+    status: 200
+    json: {status: ok}
+  - get: http://localhost:8000/products
+    status: 200
+  - post: http://localhost:8000/orders
+    body: {product_id: 1, quantity: 2, card_number: "4111111111111111"}
+    status: 201
+    json: {total: 500, status: paid}
+  - post: http://localhost:8000/orders
+    body: {product_id: 3, quantity: 1, card_number: "4000000000000002"}
+    status: 201
+    json: {status: payment declined}
+  - post: http://localhost:8000/orders
+    body: {product_id: 1, quantity: -3, card_number: "4111111111111111"}
+    status: 422
+  - get: http://localhost:8000/orders/1
+    status: 200
+    json: {id: 1, total: 500}

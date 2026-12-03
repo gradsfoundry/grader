@@ -1,0 +1,19 @@
+week: 1
+title: Get ready
+checks:
+  - file: notes.md
+    contains: "# "
+  - file: about-me.md
+  - shell: scripts/hello.sh
+  - run: bash scripts/hello.sh
+  - shell: scripts/greet.sh
+  - run: bash scripts/greet.sh Asha
+    exit: 0
+    prints: Hello, Asha!
+  - run: bash scripts/greet.sh
+    exit: 1
+    prints: Usage
+  - shell: scripts/new-project.sh
+  - run: bash scripts/new-project.sh my-plan
+    exit: 0
+    prints: Created my-plan

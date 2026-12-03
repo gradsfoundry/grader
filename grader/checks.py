@@ -1,125 +1,132 @@
-"""What the grader checks.
+"""The kinds of check a week can use, and the two safety rules.
 
-Every pull request gets the general checks. Then each file it adds or changes
-gets that file's checks, if it has any. To grade something new, add a
-function and list it in FILE_CHECKS.
+A week's YAML lists checks. Each one is a small dict, and its first key says
+what kind it is:
 
-A check gives back Result(ok, what, why): `what` is one short line, `why`
-(shown only when it fails) says what's wrong and how to fix it. A failed
-tip is advice and doesn't block the merge.
+    - file: notes.md                       # the file is there
+      contains: "# "                       #   (optional) and has this text in it
+    - shell: scripts/hello.sh              # a bash script: LF line endings, #!, ShellCheck
+    - run: bash scripts/greet.sh Asha      # run a command in a copy of the repo
+      exit: 0                              #   its exit code
+      prints: Hello, Asha!                 #   (optional) text it should print
+    - get: http://localhost:8000/health    # an HTTP request, to the grad's running system
+      status: 200
+      json: {status: ok}                   #   (optional) fields the JSON answer must have
+    - post: http://localhost:8000/orders
+      body: {product_id: 1, quantity: 2}
+      status: 201
+
+Every check gives back (passed, label, detail). `detail` says, in plain words,
+what was found when it didn't pass.
 """
+import json
 import re
 import shutil
 import subprocess
 import tempfile
-from dataclasses import dataclass
-from fnmatch import fnmatch
-from pathlib import Path
+import urllib.error
+import urllib.parse
+import urllib.request
 
 
-@dataclass
-class Result:
-    ok: bool
-    what: str
-    why: str = ""
-    tip: bool = False
-
-
-# ---------------------------------------------------------------- every pull request
-VAGUE = {"update", "updates", "updated", "change", "changes", "changed", "stuff", "fix", "fixes",
-         "wip", "test", "testing", "commit", "done", "work", "edit", "edits", "misc"}
+# ---------------------------------------------------------------- safety: these block a merge
 SECRET_FILE = re.compile(r"(^|/)(\.env|.*\.pem|.*\.key|token-.*\.txt|id_rsa.*|id_ed25519.*)$")
 
 
-def general(changed, messages, body):
-    out = [Result(len(body.strip()) >= 15, "The pull request says what you changed",
-                  "The description is empty or very short. Edit it (**···** → **Edit**, top right of the "
-                  "pull request), and say in a sentence or two what you changed and why.")]
-    vague = [m for m in messages if not good_message(m)]
-    out.append(Result(not vague, "Commit messages say what each change does",
-                      "These don't: " + ", ".join(f'"{m}"' for m in vague)
-                      + '. A good message is a few words, like "Add about me". Use good ones from now on.',
-                      tip=True))
+def safety(changed, body):
+    """The only things that block a merge. (passed, label, how to fix)"""
     secrets = [f for f in changed if SECRET_FILE.search(f)]
-    out.append(Result(not secrets, "No secret files committed",
-                      "These look like secrets, which never belong in Git: " + ", ".join(secrets)
-                      + ". Remove them with `git rm FILE`, commit and push."))
-    return out
+    return [
+        (len(body.strip()) >= 15, "The pull request says what you changed",
+         "The description is empty or very short. Edit it (**···** → **Edit**, top right of the pull "
+         "request), and say in a sentence or two what you changed and why."),
+        (not secrets, "No secret files",
+         "These look like secrets, which never belong in Git: " + ", ".join(f"`{s}`" for s in secrets)
+         + ". Remove them with `git rm --cached FILE`, add them to `.gitignore`, commit and push."),
+    ]
 
 
-def good_message(m):
-    words = re.findall(r"[a-z']+", m.lower())
-    return len(words) >= 2 and not all(w in VAGUE for w in words)
+# ---------------------------------------------------------------- progress: one function per kind
+def check_file(repo, c):
+    path = repo / c["file"]
+    label = f"`{c['file']}`" + (f" has `{c['contains']}` in it" if "contains" in c else " is there")
+    if not path.is_file():
+        return False, label, "not there yet"
+    if "contains" in c and c["contains"] not in path.read_text(errors="replace"):
+        return False, label, "the file is there, but doesn't have that in it yet"
+    return True, label, ""
 
 
-# ---------------------------------------------------------------- per file
-def notes(repo, path):
-    lines = (repo / path).read_text(errors="replace").splitlines()
-    return [Result(any(l.startswith("# ") for l in lines), f"`{path}` has a heading",
-                   "Start it with a heading line, like `# My notes for week 1`."),
-            Result(any(l.startswith("- ") for l in lines), f"`{path}` has at least one note",
-                   "Add a note on its own line, starting with `- `.")]
+def check_shell(repo, c):
+    path = repo / c["shell"]
+    label = f"`{c['shell']}` is a clean bash script"
+    if not path.is_file():
+        return False, label, "not there yet"
+    data = path.read_bytes()
+    if b"\r" in data:
+        return False, label, ("it has Windows line endings (CRLF), so bash fails with `$'\\r': command not found`. "
+                              "In VS Code, click **CRLF** in the bottom-right corner, choose **LF**, and save")
+    if not data.startswith((b"#!/usr/bin/env bash", b"#!/bin/bash")):
+        return False, label, "the first line should be `#!/usr/bin/env bash`"
+    if shutil.which("shellcheck"):
+        r = subprocess.run(["shellcheck", "-f", "gcc", c["shell"]], cwd=repo, capture_output=True, text=True)
+        if r.returncode:
+            return False, label, "ShellCheck says: " + r.stdout.strip().splitlines()[0].split(": ", 2)[-1]
+    return True, label, ""
 
 
-def about_me(repo, path):
-    lines = [l for l in (repo / path).read_text(errors="replace").splitlines() if l.strip()]
-    return [Result(len(lines) >= 2, f"`{path}` says something about you",
-                   "Write a few lines: where you studied, what you'd like to build.")]
+def check_run(repo, c):
+    cmd, want = c["run"], c.get("exit", 0)
+    label = f"`{cmd}` works"
+    with tempfile.TemporaryDirectory() as d:  # a copy, so the command can't change the repo
+        shutil.copytree(repo, d, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git", ".grader"))
+        try:
+            r = subprocess.run(cmd, shell=True, cwd=d, capture_output=True, text=True, timeout=20)
+            got, out = r.returncode, (r.stdout + r.stderr).strip()
+        except subprocess.TimeoutExpired:
+            return False, label, "it was still running after 20 seconds"
+    if "No such file" in out and got:
+        return False, label, "not there yet"
+    if got != want or c.get("prints", "") not in out:
+        expect = f"print `{c['prints']}` and " if "prints" in c else ""
+        return False, label, f"it should {expect}finish with exit code {want}. It printed `{out[:150] or '(nothing)'}`, exit code {got}"
+    return True, label, ""
 
 
-def shell_script(repo, path):
-    data = (repo / path).read_bytes()
-    out = [Result(b"\r" not in data, f"`{path}` has Linux line endings (LF)",
-                  "It has Windows line endings (CRLF), so bash fails with `$'\\r': command not found`. "
-                  "In VS Code, click **CRLF** in the bottom-right corner, choose **LF**, save, commit and push."),
-           Result(data.startswith((b"#!/usr/bin/env bash", b"#!/bin/bash")), f"`{path}` starts with `#!/usr/bin/env bash`",
-                  'The first line should be `#!/usr/bin/env bash`: it says "run me with bash".')]
-    if shutil.which("shellcheck") and b"\r" not in data:  # with CRLF, ShellCheck only repeats that
-        r = subprocess.run(["shellcheck", "-f", "gcc", path], cwd=repo, capture_output=True, text=True)
-        out.append(Result(r.returncode == 0, f"`{path}` passes ShellCheck",
-                          "ShellCheck found problems:\n```\n" + r.stdout.strip()[:800] + "\n```"))
-    return out
+def check_http(_repo, c):
+    method = "GET" if "get" in c else "POST"
+    url = c.get("get") or c.get("post")
+    want = c.get("status", 200)
+    label = f"`{method} {urllib.parse.urlparse(url).path}` answers {want}" + (
+        " with " + ", ".join(f"{k}: {v}" for k, v in c["json"].items()) if "json" in c else "")
+    data = json.dumps(c["body"]).encode() if "body" in c else None
+    req = urllib.request.Request(url, data=data, method=method, headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            status, text = r.status, r.read().decode(errors="replace")
+    except urllib.error.HTTPError as e:
+        status, text = e.code, e.read().decode(errors="replace")
+    except OSError:
+        return False, label, "nothing answered: the service isn't running"
+    if status != want:
+        return False, label, "not built yet (404)" if status == 404 and want != 404 else f"it answered {status}: `{text[:150]}`"
+    if "json" in c:
+        try:
+            got = json.loads(text)
+        except ValueError:
+            return False, label, f"the answer isn't JSON: `{text[:150]}`"
+        wrong = {k: got.get(k) for k, v in c["json"].items() if not isinstance(got, dict) or got.get(k) != v}
+        if wrong:
+            return False, label, "it answered " + ", ".join(f"{k}: {v}" for k, v in wrong.items())
+    return True, label, ""
 
 
-# What a script should do when run: (arguments, exit code, text it prints)
-SCRIPT_RUNS = {
-    "scripts/hello.sh": [([], 0, "")],
-    "scripts/greet.sh": [(["Grader"], 0, "Hello, Grader!"), ([], 1, "Usage")],
-    "scripts/new-project.sh": [(["grader-test"], 0, "Created grader-test"), ([], 1, "Usage")],
-}
+KINDS = {"file": check_file, "shell": check_shell, "run": check_run, "get": check_http, "post": check_http}
 
 
-def run_script(repo, path):
-    out = []
-    for args, code, expect in SCRIPT_RUNS.get(path, []):
-        cmd = " ".join(["bash", path, *args])
-        with tempfile.TemporaryDirectory() as d:  # a copy, so the script can't change the repo
-            shutil.copytree(repo, d, dirs_exist_ok=True, ignore=shutil.ignore_patterns(".git", ".grader"))
-            try:
-                r = subprocess.run(["bash", path, *args], cwd=d, capture_output=True, text=True, timeout=10)
-                got, printed = r.returncode, (r.stdout + r.stderr).strip()
-            except subprocess.TimeoutExpired:
-                got, printed = "timeout (10 s)", ""
-        out.append(Result(got == code and expect in printed, f"`{cmd}` works",
-                          f"It should print `{expect or 'something'}` and finish with exit code {code}. "
-                          f"It printed `{printed[:200] or '(nothing)'}` and finished with {got}."))
-    return out
-
-
-FILE_CHECKS = [
-    ("notes.md", [notes]),
-    ("about-me.md", [about_me]),
-    ("*.sh", [shell_script, run_script]),
-]
-
-
-def run_all(repo, changed, messages, body):
-    results = general(changed, messages, body)
-    for path in changed:
-        if path.startswith(".grader/"):
-            continue
-        for pattern, fns in FILE_CHECKS:
-            if fnmatch(path, pattern) or fnmatch(Path(path).name, pattern):
-                for fn in fns:
-                    results += fn(Path(repo), path)
-    return results
+def run(repo, c):
+    for key, fn in KINDS.items():
+        if key in c:
+            ok, label, detail = fn(repo, c)
+            return ok, c.get("name", label), detail
+    raise ValueError(f"unknown check: {c}")
