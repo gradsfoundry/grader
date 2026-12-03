@@ -74,7 +74,7 @@ def shell_script(repo, path):
                   "In VS Code, click **CRLF** in the bottom-right corner, choose **LF**, save, commit and push."),
            Result(data.startswith((b"#!/usr/bin/env bash", b"#!/bin/bash")), f"`{path}` starts with `#!/usr/bin/env bash`",
                   'The first line should be `#!/usr/bin/env bash`: it says "run me with bash".')]
-    if shutil.which("shellcheck"):
+    if shutil.which("shellcheck") and b"\r" not in data:  # with CRLF, ShellCheck only repeats that
         r = subprocess.run(["shellcheck", "-f", "gcc", path], cwd=repo, capture_output=True, text=True)
         out.append(Result(r.returncode == 0, f"`{path}` passes ShellCheck",
                           "ShellCheck found problems:\n```\n" + r.stdout.strip()[:800] + "\n```"))

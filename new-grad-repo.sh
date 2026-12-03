@@ -10,7 +10,7 @@ set -euo pipefail
 
 ORG=gradsfoundry
 REPO="${1:?Usage: bash new-grad-repo.sh REPO \"First name\"}"
-NAME="${2:?Give the grad's first name}"
+NAME="${2:?Give the first name of the grad}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
 gh repo create "$ORG/$REPO" --public --description "$NAME's work at Grads Foundry"

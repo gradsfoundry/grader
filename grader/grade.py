@@ -51,8 +51,8 @@ def main():
     print(report)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         Path(os.environ["GITHUB_STEP_SUMMARY"]).write_text(report + "\n")
-    for r in failed:  # shown on the pull request's Checks tab
-        print(f"::error title={r.what}::{r.why}")
+    for r in failed:  # shown on the pull request's Checks tab (one line each)
+        print(f"::error title={r.what.replace('`', '')}::{r.why.splitlines()[0]}")
     sys.exit(1 if failed else 0)
 
 

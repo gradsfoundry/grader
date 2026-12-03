@@ -4,6 +4,8 @@ name: Grade
 
 on:
   pull_request:
+    # edited: a fixed description is checked again too
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
