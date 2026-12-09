@@ -29,4 +29,4 @@ The full journey, with real pull requests, is tested by the guide runner in `gra
 
 ## Feedback
 
-A check that looks wrong? [Open an issue](https://github.com/gradsfoundry/grader/issues), or email [admin.gradsfoundry@gmail.com](mailto:admin.gradsfoundry@gmail.com).
+A check that looks wrong? Email [admin.gradsfoundry@gmail.com](mailto:admin.gradsfoundry@gmail.com).
