@@ -191,6 +191,16 @@ steps:
         contains: "curl --fail"
         name: "CI smoke-tests the orders image before pushing it"
       - file: docs/incidents/image-would-not-start.md
+  - branch: test-the-whole-shop
+    week: 5
+    title: Start orders and its database in CI
+    checks:
+      - file: .github/workflows/ci.yml
+        contains: "docker compose up"
+        name: "CI starts orders and its database"
+      - file: .github/workflows/ci.yml
+        contains: "${{ secrets.POSTGRES_PASSWORD }}"
+        name: "CI reads the database password from a GitHub secret"
 
   # ---------------------------------------------------------------- week 6
   - branch: structured-logs
