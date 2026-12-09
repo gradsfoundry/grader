@@ -1,0 +1,358 @@
+# Every change a grad ships, in the order the engineering handbook gives them.
+#
+# A pull request is identified by its branch name, which the handbook gives for
+# each change. The grader runs that step's checks, and every earlier step's
+# checks: the pull request can be merged only when all of them pass.
+#
+# Checks are written to stay true as the shop grows: for example, orders are
+# placed as alice, because from week 7 every order needs a signed-in customer.
+
+env:                       # test values for what grads keep in .env, which is never committed
+  POSTGRES_PASSWORD: grader-db-password
+  PAYMENTS_API_KEY: grader-payments-key
+  KEYCLOAK_ADMIN_PASSWORD: grader-admin-password
+  ORDERS_CLIENT_SECRET: grader-orders-secret
+
+steps:
+  # ---------------------------------------------------------------- week 1
+  - branch: write-the-readme
+    week: 1
+    title: Describe the shop in the README
+    checks:
+      - file: README.md
+        contains: "## Built by"
+        name: "`README.md` says what the shop is, and who built it"
+      - protected: main
+  - branch: add-gitignore
+    week: 1
+    title: Add a .gitignore
+    checks:
+      - file: .gitignore
+        contains: .env
+        name: "`.gitignore` keeps `.env` out of Git"
+  - branch: add-products
+    week: 1
+    title: Add the product catalogue
+    checks:
+      - run: >-
+          python3 -c "import json; p = json.load(open('data/products.json', encoding='utf-8'));
+          print(len(p), 'products'); assert any(x.get('sku') == 'WTR-1L' for x in p), 'sparkling water (WTR-1L) is not in the list yet'"
+        prints: "13 products"
+        name: "`data/products.json` is valid JSON, with the 13 products, including sparkling water"
+
+  # ---------------------------------------------------------------- week 2
+  - branch: add-health-check
+    week: 2
+    title: Add the orders service
+    checks:
+      - file: services/orders/pyproject.toml
+      - file: services/orders/uv.lock
+      - get: http://localhost:8000/health
+        json: {status: ok, service: orders}
+      - get: http://localhost:8000/version
+        contains: '"version"'
+      - run: cd services/orders && uv run pytest
+        prints: passed
+        name: The orders tests pass
+  - branch: write-up-port-in-use
+    week: 2
+    title: Write up the port-in-use incident
+    checks:
+      - file: docs/incidents/port-in-use.md
+
+  # ---------------------------------------------------------------- week 3
+  - branch: list-products
+    week: 3
+    title: List products, and get one product by id
+    checks:
+      - get: http://localhost:8000/products
+        contains: Ground coffee
+      - get: http://localhost:8000/products/1
+        json: {id: 1, price: 250}
+      - get: http://localhost:8000/products/99
+        status: 404
+        contains: "99"
+        name: "`GET /products/99` answers 404, saying there is no product 99"
+  - branch: take-orders
+    week: 3
+    title: Take orders, and save them in a database
+    checks:
+      - get: http://localhost:8000/orders/999
+        user: alice
+        status: 404
+        contains: "999"
+        name: "`GET /orders/999` answers 404, saying there is no order 999"
+  - branch: add-payments
+    week: 3
+    title: Charge each order through the payments service
+    checks:
+      - file: services/payments/main.py
+      - run: cd services/payments && uv run pytest
+        prints: passed
+        name: The payments tests pass
+  - branch: reject-bad-quantities
+    week: 3
+    title: Reject orders with a quantity of 0 or less
+    checks:
+      - post: http://localhost:8000/orders
+        user: alice
+        body: {product_id: 1, quantity: -3, card_number: "4111111111111111"}
+        status: 422
+        name: "An order for quantity -3 is rejected with 422"
+      - file: docs/incidents/negative-quantity.md
+
+  # ---------------------------------------------------------------- week 4
+  - branch: add-dockerfiles
+    week: 4
+    title: Add Dockerfiles for orders and payments
+    checks:
+      - run: docker build -q services/orders
+        name: The orders image builds
+      - run: docker build -q services/payments
+        name: The payments image builds
+  - branch: one-command
+    week: 4
+    title: Run the shop with Docker Compose and PostgreSQL
+    checks:
+      - file: compose.yaml
+      - post: http://localhost:8000/orders
+        user: alice
+        body: {product_id: 1, quantity: 2, card_number: "4111111111111111"}
+        status: 201
+        json: {total: 500, status: paid}
+        name: "In containers, an order for 2 coffees is charged: total 500, status paid"
+      - post: http://localhost:8000/orders
+        user: alice
+        body: {product_id: 3, quantity: 1, card_number: "4000000000000002"}
+        status: 201
+        json: {status: payment declined}
+        name: "The declined test card gives status payment declined"
+      - get: http://localhost:8000/orders/1
+        user: alice
+        json: {id: 1, total: 500}
+        name: "The order is saved in PostgreSQL, and read back with GET /orders/1"
+      - file: README.md
+        contains: docker compose up
+        name: "`README.md` says how to start the shop"
+  - branch: write-up-nobody-can-pay
+    week: 4
+    title: Write up the nobody-can-pay incident
+    checks:
+      - file: docs/incidents/nobody-can-pay.md
+
+  # ---------------------------------------------------------------- week 5
+  - branch: first-workflow
+    week: 5
+    title: Add a first workflow
+    checks:
+      - run: ls .github/workflows/*.yml
+        name: There is a workflow in `.github/workflows`
+  - branch: run-tests-in-ci
+    week: 5
+    title: Run every service's tests in CI
+    checks:
+      - file: .github/workflows/ci.yml
+        contains: "pull_request"
+        name: "Your CI workflow runs on pull requests"
+      - file: .github/workflows/ci.yml
+        contains: "uv run pytest"
+        name: "It runs the tests"
+  - branch: change-total
+    week: 5
+    title: Change how the order total is calculated
+    checks: []
+  - branch: build-and-push-images
+    week: 5
+    title: Build and push images on every merge
+    checks:
+      - file: .github/workflows/ci.yml
+        contains: "needs: test"
+        name: "It builds images only after the tests pass"
+      - file: .github/workflows/ci.yml
+        contains: "docker push"
+        name: "It pushes the images to the registry"
+  - branch: add-ci-badge
+    week: 5
+    title: Show the CI status in the README
+    checks:
+      - workflow: ci.yml
+      - file: README.md
+        contains: actions/workflows/ci.yml/badge.svg
+        name: "`README.md` shows the CI status badge"
+  - branch: image-would-not-start
+    week: 5
+    title: Copy every Python file into the image, and smoke-test images in CI
+    checks:
+      - file: services/orders/Dockerfile
+        contains: "COPY *.py"
+        name: "The orders image copies every Python file"
+      - file: .github/workflows/ci.yml
+        contains: "curl --fail"
+        name: "CI smoke-tests the orders image before pushing it"
+      - file: docs/incidents/image-would-not-start.md
+
+  # ---------------------------------------------------------------- week 6
+  - branch: structured-logs
+    week: 6
+    title: Log with Python's logging module, as JSON
+    checks:
+      - run: docker logs grade-orders-1
+        prints: '"level": "INFO"'
+        name: "Orders writes JSON log lines with a level"
+  - branch: add-metrics
+    week: 6
+    title: Expose metrics, and collect them with Prometheus
+    checks:
+      - get: http://localhost:8000/metrics
+        contains: 'handler="/orders"'
+        name: "Orders counts its requests at /metrics"
+      - get: http://localhost:9090/api/v1/targets
+        contains: '"health":"up"'
+        wait: 30
+        name: "Prometheus is collecting orders' metrics"
+  - branch: add-grafana-and-loki
+    week: 6
+    title: Add Grafana, Loki and Alloy, with the shop dashboard
+    checks:
+      - get: http://localhost:3001/api/health
+        name: "Grafana is running, on port 3001"
+      - file: monitoring/config.alloy
+      - file: monitoring/grafana-datasources.yml
+      - file: monitoring/shop-dashboard.json
+  - branch: write-up-payments-outage
+    week: 6
+    title: Write up the payments outage
+    checks:
+      - file: docs/incidents/payments-outage.md
+
+  # ---------------------------------------------------------------- week 7
+  - branch: add-keycloak
+    week: 7
+    title: Add Keycloak, with the shop realm
+    checks:
+      - file: keycloak/shop-realm.json
+      - get: http://localhost:8080/realms/shop
+        wait: 60
+        name: "Keycloak serves the shop realm"
+  - branch: sign-in-tool
+    week: 7
+    title: Add a sign-in tool for testing
+    checks:
+      - file: tools/sign-in.py
+      - file: .gitignore
+        contains: token-
+        name: "`.gitignore` keeps token files out of Git"
+  - branch: orders-checks-tokens
+    week: 7
+    title: Orders checks tokens, and shows customers their own orders
+    checks:
+      - post: http://localhost:8000/orders
+        body: {product_id: 1, quantity: 1, card_number: "4111111111111111"}
+        status: 401
+        name: "An order without a token is rejected with 401"
+      - post: http://localhost:8000/orders
+        user: alice
+        body: {product_id: 2, quantity: 1, card_number: "4111111111111111"}
+        status: 201
+        json: {customer: alice, status: paid}
+        name: "With alice's token, the order is placed for alice"
+      - get: http://localhost:8000/orders
+        user: bob
+        lacks: '"customer":"alice"'
+        name: "bob's list of orders doesn't include alice's"
+  - branch: add-web-shop
+    week: 7
+    title: Add the web shop
+    checks:
+      - get: http://localhost:3000
+        name: "The web shop answers on port 3000"
+  - branch: fix-order-access
+    week: 7
+    title: Customers can only read their own orders
+    checks:
+      - get: http://localhost:8000/orders/1
+        user: bob
+        status: 404
+        name: "bob asking for alice's order 1 gets 404"
+      - file: docs/incidents/order-access.md
+  - branch: service-tokens
+    week: 7
+    title: Orders pays with short-lived tokens, not a shared key
+    checks:
+      - file: keycloak/shop-realm.json
+        contains: '"serviceAccountsEnabled": true'
+        name: "Keycloak knows orders as a client, which may get tokens for itself"
+      - run: grep -c PAYMENTS_API_KEY compose.yaml
+        exit: 1
+        name: "`compose.yaml` no longer passes the shared `PAYMENTS_API_KEY`"
+      - post: http://localhost:8000/orders
+        user: alice
+        body: {product_id: 1, quantity: 1, card_number: "4111111111111111"}
+        status: 201
+        json: {customer: alice, status: paid}
+        name: "An order is still paid: orders calls payments with a token from Keycloak"
+      - run: cd services/payments && uv run pytest
+        prints: "8 passed"
+        name: "Arun's payments tests pass, including refusing the old key"
+
+  # ---------------------------------------------------------------- week 8
+  # The grader can't see the grad's AWS account: it checks the code, and that week 1 to 7 still work.
+  - branch: start-infrastructure
+    week: 8
+    title: Start the shop's infrastructure with Terraform
+    checks:
+      - file: infra/main.tf
+        contains: 'backend "s3"'
+        name: "Terraform keeps its state in S3"
+      - file: infra/budget.tf
+        contains: aws_budgets_budget
+        name: "There is a budget alert"
+      - file: .gitignore
+        contains: "*.tfstate"
+        name: "`.gitignore` keeps Terraform's state out of Git"
+      - file: .gitignore
+        contains: "*.tfvars"
+        name: "`.gitignore` keeps your settings out of Git"
+  - branch: add-network-and-servers
+    week: 8
+    title: Build the network and the servers with Terraform
+    checks:
+      - file: infra/network.tf
+        contains: aws_vpc
+        name: "`infra/network.tf` has the VPC"
+      - file: infra/network.tf
+        contains: aws_security_group
+        name: "and a security group for each server"
+      - file: infra/servers.tf
+        contains: aws_instance
+        count: 2
+        name: "`infra/servers.tf` has the two servers"
+      - file: infra/secrets.tf
+        contains: SecureString
+        name: "Secrets are kept encrypted, in Parameter Store"
+  - branch: deploy-to-aws
+    week: 8
+    title: Deploy the shop to AWS from the pipeline
+    checks:
+      - file: infra/cdn.tf
+        contains: redirect-to-https
+        name: "CloudFront sends everyone to HTTPS"
+      - file: infra/github.tf
+        contains: "token.actions.githubusercontent.com:sub"
+        name: "Only your repo's main branch may take on the deploy role"
+      - file: .github/workflows/ci.yml
+        contains: "id-token: write"
+        name: "The deploy job asks GitHub for a short-lived token"
+      - file: .github/workflows/ci.yml
+        contains: role-to-assume
+        name: "and signs in to AWS with a role, not a stored key"
+      - file: deploy/compose.shop.yaml
+      - file: deploy/deploy.sh
+  - branch: fix-payments-network
+    week: 8
+    title: Let orders reach payments again
+    checks:
+      - file: infra/network.tf
+        contains: "referenced_security_group_id = aws_security_group.shop.id"
+        name: "Payments' firewall lets in the shop group again"
+      - file: docs/incidents/orders-cant-reach-payments.md

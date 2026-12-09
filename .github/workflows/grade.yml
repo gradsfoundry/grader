@@ -1,0 +1,54 @@
+# The grader. Every grad's repo calls this on each pull request:
+#
+#   jobs:
+#     grade:
+#       uses: gradsfoundry/grader/.github/workflows/grade.yml@v1
+#
+# The branch name says which step of the engineering handbook the pull request
+# is. The check passes, and the pull request can be merged, only when that step
+# and every earlier step work. The result is posted as a comment.
+name: Grade
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+  pull-requests: write
+  actions: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Get the grad's pull request
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Get the grader, at the version the grad's repo asked for
+        uses: actions/checkout@v7
+        with:
+          repository: gradsfoundry/grader
+          ref: ${{ github.job_workflow_sha }}
+          path: .grader
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Check this step, and every earlier step
+        run: uv run --no-project --with pyyaml python .grader/grader/grade.py --out "$RUNNER_TEMP/report.md"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+      - name: Show the result on the pull request
+        if: always()
+        run: |
+          [ -f "$RUNNER_TEMP/report.md" ] || exit 0
+          gh pr comment "$PR" --repo "$REPO" --edit-last --create-if-none --body-file "$RUNNER_TEMP/report.md"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
