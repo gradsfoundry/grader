@@ -31,7 +31,7 @@ class Repo:
         return r.returncode, r.stdout + r.stderr
 
 
-README = "# Cloud-native grocery shop\n\nAn online grocery shop.\n\n## Built by\n\nA grad\n"
+README = "# Grocery shop\n\nAn online grocery shop.\n\n## Built by\n\nA grad, with Grads Foundry\n"
 
 
 def products(n):
@@ -62,23 +62,34 @@ class Grader(unittest.TestCase):
     def test_earlier_steps_must_still_work(self):
         r = self.repo()
         r.write(".gitignore", ".env\n")
-        code, out = r.grade("add-gitignore")      # step 1's README is missing
+        code, out = r.grade("add-gitignore")      # step 1's sparkling water is missing
         self.assertEqual(code, 1, out)
         self.assertIn("✅ `.gitignore` keeps `.env` out of Git", out)
-        self.assertIn("Step `write-the-readme`", out)
+        self.assertIn("Step `add-sparkling-water`", out)
 
     def test_catalogue_with_a_json_mistake(self):
         r = self.repo()
         r.write("data/products.json", products(13).replace("},", "}", 1))
-        out = r.grade("add-products")[1]
+        out = r.grade("add-sparkling-water")[1]
         self.assertIn("JSONDecodeError: Expecting ',' delimiter", out)
 
     def test_protection_is_checked_on_github(self):
         r = self.repo()
-        r.write("README.md", README)
-        out = r.grade("write-the-readme")[1]
-        self.assertIn("✅ `README.md` says what the shop is", out)
+        r.write("data/products.json", products(13))
+        out = r.grade("add-sparkling-water")[1]
+        self.assertIn("✅ `data/products.json` is valid JSON", out)
         self.assertIn("`main` is protected", out)
+
+    def test_your_name_must_replace_the_placeholder(self):
+        r = self.repo()
+        r.write("data/products.json", products(13))
+        r.write(".gitignore", ".env\n")
+        r.write("README.md", README.replace("A grad", "Your Name"))
+        out = r.grade("add-yourself")[1]
+        self.assertIn("❌ `README.md` has your name under Built by: it still says `Your Name`", out)
+        r.write("README.md", README)
+        out = r.grade("add-yourself")[1]
+        self.assertIn("✅ `README.md` has your name under Built by", out)
 
 
 if __name__ == "__main__":

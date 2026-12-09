@@ -2,7 +2,7 @@
 
 Checks every pull request in a grad's `cloud-native-grocery-shop` repo.
 
-- **One step per pull request.** The engineering handbook gives a branch name for each change (`write-the-readme`, `add-health-check`, ...). The branch name says which step the pull request is.
+- **One step per pull request.** The engineering handbook gives a branch name for each change (`add-sparkling-water`, `add-health-check`, ...). The branch name says which step the pull request is.
 - **That step, and every earlier step, must work.** The grader runs the step's checks plus all earlier steps' checks (`steps.yml`). The check passes, and the pull request can be merged, only when all of them pass.
 - **The result is a comment** on the pull request: what passes, and what still needs fixing.
 

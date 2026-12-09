@@ -15,13 +15,15 @@ env:                       # test values for what grads keep in .env, which is n
 
 steps:
   # ---------------------------------------------------------------- week 1
-  - branch: write-the-readme
+  - branch: add-sparkling-water
     week: 1
-    title: Describe the shop in the README
+    title: Add sparkling water to the catalogue
     checks:
-      - file: README.md
-        contains: "## Built by"
-        name: "`README.md` says what the shop is, and who built it"
+      - run: >-
+          python3 -c "import json; p = json.load(open('data/products.json', encoding='utf-8'));
+          print(len(p), 'products'); assert any(x.get('sku') == 'WTR-1L' for x in p), 'sparkling water (WTR-1L) is not in the list yet'"
+        prints: "13 products"
+        name: "`data/products.json` is valid JSON, with the 13 products, including sparkling water"
       - protected: main
   - branch: add-gitignore
     week: 1
@@ -30,15 +32,14 @@ steps:
       - file: .gitignore
         contains: .env
         name: "`.gitignore` keeps `.env` out of Git"
-  - branch: add-products
+  - branch: add-yourself
     week: 1
-    title: Add the product catalogue
+    title: Add yourself to the team
     checks:
-      - run: >-
-          python3 -c "import json; p = json.load(open('data/products.json', encoding='utf-8'));
-          print(len(p), 'products'); assert any(x.get('sku') == 'WTR-1L' for x in p), 'sparkling water (WTR-1L) is not in the list yet'"
-        prints: "13 products"
-        name: "`data/products.json` is valid JSON, with the 13 products, including sparkling water"
+      - file: README.md
+        contains: "## Built by"
+        lacks: "Your Name"
+        name: "`README.md` has your name under Built by"
 
   # ---------------------------------------------------------------- week 2
   - branch: add-health-check

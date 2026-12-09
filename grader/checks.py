@@ -4,6 +4,7 @@ A step in steps.yml lists checks. The first key of each check says its kind:
 
     - file: README.md                       # the file is there
       contains: "## Built by"               #   (optional) with this text in it
+      lacks: "Your Name"                    #   (optional) without this text
       count: 3                              #   (optional) at least this many times
     - run: cd services/orders && uv run pytest   # a command, run in a copy of the repo
       exit: 0                               #   (optional, default 0) its exit code
@@ -46,6 +47,8 @@ def check_file(repo, c, _system):
         found = path.read_text(errors="replace").count(want)
         if found < count:
             return False, label, "not yet" if found == 0 else f"found {found}"
+    if c.get("lacks") and c["lacks"] in path.read_text(errors="replace"):
+        return False, label, f"it still says `{c['lacks']}`"
     return True, label, ""
 
 
